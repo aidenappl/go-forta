@@ -150,6 +150,33 @@ type Config struct {
 	// this long. Default: 60 seconds.
 	APITokenCacheTTL time.Duration
 
+	// ── Cross-origin protection (APL-246). ──
+
+	// TrustedOrigins lists browser origins, other than this service's own,
+	// that may make cookie-authenticated writes (POST, PUT, PATCH, DELETE)
+	// through Protected. Optional. Each entry is an exact scheme://host[:port]
+	// with no path, e.g. "https://myapp.appleby.cloud". Setup fails on an
+	// entry that does not parse.
+	//
+	// Protected refuses a write authenticated by a Forta cookie (not a Bearer
+	// header) when the browser marks it same-site or cross-site (Sec-Fetch-Site)
+	// or, for browsers without Fetch Metadata, when its Origin is not this
+	// host, unless that Origin is listed here. Every *.appleby.cloud page is
+	// same-site with the shared session cookie, so without this check any Site
+	// could make a signed-in visitor's browser write to this service.
+	//
+	// Same-origin requests need no entry. A web app served from a different
+	// origin than the API it writes to with the cookie (e.g. app.example on
+	// api.example) must be listed, or its writes get 403. It must already be
+	// in the service's credentialed CORS allowlist to read responses.
+	TrustedOrigins []string
+
+	// EnforceCrossOrigin is the kill switch for the check above. Optional;
+	// nil means true. When it points to false, a request the check would
+	// refuse is only logged (through Logf) and allowed through: use it to
+	// restore service while a missing TrustedOrigins entry is added.
+	EnforceCrossOrigin *bool
+
 	// ── Observability (v1.11.0). All optional; nil means previous behaviour. ──
 
 	// Correlation returns the request id and trace id to forward to Forta on

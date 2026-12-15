@@ -65,6 +65,11 @@ const (
 	// ReasonInternalError — the SDK could not complete the flow for a local
 	// reason (e.g. generating the OAuth state failed).
 	ReasonInternalError = "internal_error"
+	// ReasonCrossOrigin — Protected refused a write authenticated by a Forta
+	// cookie because it came from another origin (Sec-Fetch-Site same-site or
+	// cross-site, or an untrusted Origin) not listed in Config.TrustedOrigins.
+	// The response is 403.
+	ReasonCrossOrigin = "cross_origin"
 )
 
 // AuthFailure describes why go-forta rejected a request. It is passed to
