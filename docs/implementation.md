@@ -119,6 +119,16 @@ forta.Config{
     // Prevents automatic transparent token refresh on expiry. Default: false (refresh enabled).
     DisableAutoRefresh: false,
 
+    // --- Cross-origin protection (APL-246, optional) ---
+
+    // Browser origins other than this API's own that write to it with the
+    // session cookie (e.g. a dashboard on another subdomain). Cookie-
+    // authenticated POST/PUT/PATCH/DELETE from any other origin get 403.
+    TrustedOrigins: []string{"https://myapp-dashboard.appleby.cloud"},
+
+    // Kill switch: nil (default) enforces; a pointer to false only logs.
+    EnforceCrossOrigin: nil,
+
     // --- RS256 / JWKS (v1.4.0+, all optional) ---
 
     // Where the issuer's public JSON Web Key Set is fetched from.
@@ -293,6 +303,14 @@ The token is read from (in order):
 By default, if the access token is expired **and** a valid `forta-refresh-token` cookie is present, the middleware calls `POST {Domain}/auth/refresh` transparently, sets new cookies, and allows the request to continue. The user never sees a 401 due to normal token rotation.
 
 Disable this behaviour per-service with `Config.DisableAutoRefresh: true`.
+
+### Cross-origin writes
+
+A `POST`, `PUT`, `PATCH` or `DELETE` authenticated by the session cookie (not a Bearer header) is
+refused with `403 cross-origin request refused` when the browser sent it from another origin
+(`Sec-Fetch-Site: same-site|cross-site`, or an `Origin` that isn't this host), unless the origin
+is in `Config.TrustedOrigins`. Same-origin pages, Bearer callers and servers are unaffected. See
+the README's *Cross-origin protection* section.
 
 ---
 
