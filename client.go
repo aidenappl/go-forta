@@ -22,11 +22,18 @@ type Client struct {
 	// actually presented, so an HS512-only deployment never touches the
 	// network for it.
 	jwks *jwksCache
+	// crossOrigin refuses cross-origin cookie-authenticated writes in
+	// Protected (APL-246).
+	crossOrigin *crossOriginGuard
 }
 
 // newClient validates cfg and returns a ready-to-use Client.
 func newClient(cfg Config) (*Client, error) {
 	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	crossOrigin, err := newCrossOriginGuard(cfg)
+	if err != nil {
 		return nil, err
 	}
 	// Strip trailing slashes so all URL construction is consistent.
@@ -43,10 +50,14 @@ func newClient(cfg Config) (*Client, error) {
 		}
 	}
 	c := &Client{
-		cfg:        cfg,
-		httpClient: httpClient,
-		apiTokens:  newAPITokenCache(apiTokenTTL),
-		jwks:       newJWKSCache(cfg.jwksURL(), cfg.JWKSMinRefreshInterval, cfg.JWKSMaxAge),
+		cfg:         cfg,
+		httpClient:  httpClient,
+		apiTokens:   newAPITokenCache(apiTokenTTL),
+		jwks:        newJWKSCache(cfg.jwksURL(), cfg.JWKSMinRefreshInterval, cfg.JWKSMaxAge),
+		crossOrigin: crossOrigin,
+	}
+	if !crossOrigin.enforce {
+		c.logf("go-forta: cross-origin protection is NOT enforced (EnforceCrossOrigin=false): refusals are only logged")
 	}
 	// The JWKS fetch goes through the same correlation as every other call,
 	// and through Config.HTTPClient when one is supplied.

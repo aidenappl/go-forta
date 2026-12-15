@@ -222,8 +222,58 @@ platform. See [AGENTS.md](AGENTS.md#activity-reporting-activity) for the rules.
 
 1. **`forta.LoginHandler`** — Redirects the browser to the Forta OAuth2 authorisation endpoint. Stores a CSRF state token in a short-lived HttpOnly cookie.
 2. **`forta.CallbackHandler`** — Validates the CSRF state, exchanges the authorisation code for a token pair via `POST /auth/exchange`, and writes `forta-access-token` / `forta-refresh-token` HttpOnly cookies.
-3. **`forta.Protected(next)`** — Middleware that reads the token from the `Authorization: Bearer` header or the `forta-access-token` cookie. Validates locally (no network) when `JWTSigningKey` is set, otherwise calls `/auth/self`. Transparently refreshes expired tokens.
+3. **`forta.Protected(next)`** — Middleware that reads the token from the `Authorization: Bearer` header or the `forta-access-token` cookie. Validates locally (no network) when `JWTSigningKey` is set, otherwise calls `/auth/self`. Transparently refreshes expired tokens. Refuses cross-origin writes authenticated by the cookie (see [Cross-origin protection](#cross-origin-protection-for-cookie-authenticated-writes)).
 4. **`forta.LogoutHandler`** — Clears auth cookies and redirects.
+
+---
+
+## Cross-origin protection for cookie-authenticated writes
+
+The shared session cookies are `Domain=.appleby.cloud; SameSite=Lax`, so **every**
+`*.appleby.cloud` page (any Site, any app with an XSS) is same-site and its requests carry them.
+CORS only stops such a page *reading* a response: a "simple" POST (text/plain, form or multipart
+body, no preflight) still *runs* with the visitor's session.
+
+`Protected` therefore runs Go's `http.CrossOriginProtection` whenever the credential comes from a
+Forta cookie rather than an `Authorization: Bearer` header. A `POST`, `PUT`, `PATCH` or `DELETE`
+is refused with **403** `{"success":false,"error_message":"cross-origin request refused"}`
+(and `OnAuthFailure` reason `ReasonCrossOrigin`) before the handler runs or the refresh cookie is
+spent, when:
+
+- the browser marks it `Sec-Fetch-Site: same-site` or `cross-site`, or
+- (browsers without Fetch Metadata) its `Origin` is not this request's host,
+
+unless the `Origin` is in `Config.TrustedOrigins`. **Not affected:** same-origin requests, `GET`/
+`HEAD`/`OPTIONS`, Bearer requests (JWT or `frt_`; a browser cannot attach `Authorization`
+cross-origin without a preflight CORS refuses), requests with no browser headers (servers, CLIs)
+and requests with no Forta cookie at all (still the usual 401).
+
+```go
+forta.Setup(forta.Config{
+    // ...
+    // The dashboard is served from a different origin than this API and
+    // writes to it with the cookie, so it must be trusted. Exact
+    // scheme://host[:port]; Setup fails on an entry that doesn't parse.
+    TrustedOrigins: []string{"https://runners.appleby.cloud"},
+})
+```
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `TrustedOrigins []string` | none | Browser origins, other than the API's own, allowed to make cookie-authenticated writes. A web app on a different origin than the API it writes to (e.g. `app.example` → `api.example`) **must** be listed or its writes get 403. It should match the credentialed CORS allowlist. |
+| `EnforceCrossOrigin *bool` | `nil` = enforce | Kill switch. Pointing it at `false` only logs (via `Logf`) what would be refused and lets it through; `Setup` logs a warning while it is off. Use it to restore service while a missing origin is added. |
+
+**Per-route opt-out: `forta.ProtectedAllowCrossOrigin(next)`.** Identical to `Protected` (token
+validation, refresh, grants, context) except that it skips the cross-origin check. It is **only**
+for routes that establish identity and change nothing — above all an nginx `auth_request` target
+such as proxy-api's `/gate/verify`, whose subrequest carries the guarded browser request's method,
+`Origin` and `Sec-Fetch-Site` while its `Host` is the gate's upstream (the gated app owns its own
+CSRF protection). **Never** put it on a handler that mutates state on the strength of the cookie.
+
+```go
+// nginx auth_request target: answers "who is this?" for a whole gated app.
+r.HandleFunc("/gate/verify", forta.ProtectedAllowCrossOrigin(handleGateVerify))
+```
 
 ---
 
@@ -369,7 +419,7 @@ Correlation: func(ctx context.Context) (string, string) {
 response. `AuthFailure.Reason` is one of `ReasonMissingCredential`, `ReasonTokenInvalid`,
 `ReasonTokenExpired`, `ReasonRefreshFailed`, `ReasonAPITokenInvalid`,
 `ReasonUpstreamUnavailable`, `ReasonGrantDenied`, `ReasonGrantCheckFailed`,
-`ReasonExchangeFailed`, `ReasonCallbackInvalid`, `ReasonInternalError`. `UpstreamRequestID` is the
+`ReasonExchangeFailed`, `ReasonCallbackInvalid`, `ReasonInternalError`, `ReasonCrossOrigin`. `UpstreamRequestID` is the
 `X-Request-ID` forta-api echoed on the failing call — search forta-api's logs for it. Non-2xx
 Forta responses surface as `*forta.UpstreamError{Op, Status, RequestID}` (use `errors.As`).
 
