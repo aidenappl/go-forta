@@ -112,6 +112,20 @@ func Protected(next http.HandlerFunc) http.HandlerFunc {
 	return c.Protected(next)
 }
 
+// ProtectedAllowCrossOrigin is Protected without the cross-origin check, for
+// routes that only establish identity and change nothing, such as an nginx
+// auth_request target. Never use it on a handler that mutates state. See
+// Client.ProtectedAllowCrossOrigin.
+func ProtectedAllowCrossOrigin(next http.HandlerFunc) http.HandlerFunc {
+	c := getDefaultClient()
+	if c == nil {
+		return func(w http.ResponseWriter, r *http.Request) {
+			writeJSONError(w, http.StatusInternalServerError, "forta: not configured")
+		}
+	}
+	return c.ProtectedAllowCrossOrigin(next)
+}
+
 // LoginHandler redirects the browser to the Forta OAuth2 authorization
 // endpoint. A CSRF state token is stored in an HttpOnly cookie and validated
 // on return via CallbackHandler.

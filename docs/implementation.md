@@ -312,6 +312,10 @@ refused with `403 cross-origin request refused` when the browser sent it from an
 is in `Config.TrustedOrigins`. Same-origin pages, Bearer callers and servers are unaffected. See
 the README's *Cross-origin protection* section.
 
+For an nginx `auth_request` target (an identity-only check that changes nothing), use
+`forta.ProtectedAllowCrossOrigin(handler)` instead: the same authentication without the
+cross-origin check. Never use it on a handler that writes.
+
 ---
 
 ## Reading identity from context

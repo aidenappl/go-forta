@@ -235,3 +235,55 @@ func TestTrustedOriginsInvalidEntryFailsSetup(t *testing.T) {
 		})
 	}
 }
+
+// proxy-api's /gate/verify answers an nginx auth_request subrequest, which
+// carries the guarded browser request's method, Origin and Sec-Fetch-Site.
+// ProtectedAllowCrossOrigin authenticates it exactly like Protected but
+// without the cross-origin refusal; everything else still applies.
+func TestProtectedAllowCrossOrigin(t *testing.T) {
+	serveOpt := func(h *crossOriginHarness, r *http.Request) (int, bool) {
+		ran := false
+		rw := httptest.NewRecorder()
+		h.c.ProtectedAllowCrossOrigin(func(w http.ResponseWriter, _ *http.Request) {
+			ran = true
+			w.WriteHeader(http.StatusOK)
+		})(rw, r)
+		return rw.Code, ran
+	}
+
+	t.Run("cross-origin cookie write is authenticated, not refused", func(t *testing.T) {
+		h := newCrossOriginHarness(t, nil)
+		for _, opts := range []reqOpts{
+			{origin: sitesOrigin, site: "same-site", accessCookie: true},
+			{origin: "https://evil.example", site: "cross-site", accessCookie: true},
+			{method: http.MethodDelete, origin: sitesOrigin, accessCookie: true},
+		} {
+			if code, ran := serveOpt(h, browserRequest(t, opts)); code != http.StatusOK || !ran {
+				t.Fatalf("%+v: status = %d, handler ran = %v; want 200", opts, code, ran)
+			}
+		}
+		if len(h.failures) != 0 {
+			t.Fatalf("reported failures: %+v", h.failures)
+		}
+	})
+
+	t.Run("authentication still applies", func(t *testing.T) {
+		h := newCrossOriginHarness(t, nil)
+		code, ran := serveOpt(h, browserRequest(t, reqOpts{origin: sitesOrigin, site: "same-site"}))
+		if code != http.StatusUnauthorized || ran {
+			t.Fatalf("no credential: status = %d, handler ran = %v; want 401", code, ran)
+		}
+		r := browserRequest(t, reqOpts{origin: sitesOrigin, site: "same-site"})
+		r.AddCookie(&http.Cookie{Name: cookieAccessToken, Value: signHS512(t, newTestClaims("7"), []byte("wrong-key"))})
+		if code, ran := serveOpt(h, r); code != http.StatusUnauthorized || ran {
+			t.Fatalf("bad token: status = %d, handler ran = %v; want 401", code, ran)
+		}
+	})
+
+	t.Run("Protected on the same client still refuses", func(t *testing.T) {
+		h := newCrossOriginHarness(t, nil)
+		if code, ran := h.serve(browserRequest(t, reqOpts{origin: sitesOrigin, site: "same-site", accessCookie: true})); code != http.StatusForbidden || ran {
+			t.Fatalf("status = %d, handler ran = %v; want 403", code, ran)
+		}
+	})
+}

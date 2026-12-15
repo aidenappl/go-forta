@@ -42,6 +42,27 @@ import (
 // and requests without browser headers are not affected. See
 // Config.TrustedOrigins and Config.EnforceCrossOrigin.
 func (c *Client) Protected(next http.HandlerFunc) http.HandlerFunc {
+	return c.protect(next, true)
+}
+
+// ProtectedAllowCrossOrigin is Protected without the cross-origin check: a
+// cookie-authenticated POST, PUT, PATCH or DELETE from another origin is
+// authenticated like any other request instead of refused. Everything else
+// (token validation, refresh, grants, context) is identical.
+//
+// It exists for routes that only answer "who is this?" and change nothing,
+// above all an nginx auth_request target (proxy-api's /gate/verify): the
+// subrequest keeps the method and the Origin and Sec-Fetch-Site headers of the
+// browser request it guards, while its Host is the gate's upstream, so the
+// check would refuse writes that belong to the gated app, which owns its own
+// CSRF protection. Never use it for a handler that mutates state on the
+// strength of the cookie: that is exactly the same-site CSRF Protected stops.
+func (c *Client) ProtectedAllowCrossOrigin(next http.HandlerFunc) http.HandlerFunc {
+	return c.protect(next, false)
+}
+
+// protect is Protected, with the cross-origin check optional.
+func (c *Client) protect(next http.HandlerFunc, checkCrossOrigin bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Stash correlation ids (host response header, then inbound request
 		// headers) on the context when it does not already carry them, so every
@@ -51,7 +72,7 @@ func (c *Client) Protected(next http.HandlerFunc) http.HandlerFunc {
 		// A write authenticated by a Forta cookie must come from this origin or
 		// a trusted one (APL-246). Checked before anything else, so a refused
 		// request neither runs the handler nor spends the refresh cookie.
-		if !c.allowCrossOrigin(w, r) {
+		if checkCrossOrigin && !c.allowCrossOrigin(w, r) {
 			return
 		}
 

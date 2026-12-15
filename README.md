@@ -263,6 +263,18 @@ forta.Setup(forta.Config{
 | `TrustedOrigins []string` | none | Browser origins, other than the API's own, allowed to make cookie-authenticated writes. A web app on a different origin than the API it writes to (e.g. `app.example` → `api.example`) **must** be listed or its writes get 403. It should match the credentialed CORS allowlist. |
 | `EnforceCrossOrigin *bool` | `nil` = enforce | Kill switch. Pointing it at `false` only logs (via `Logf`) what would be refused and lets it through; `Setup` logs a warning while it is off. Use it to restore service while a missing origin is added. |
 
+**Per-route opt-out: `forta.ProtectedAllowCrossOrigin(next)`.** Identical to `Protected` (token
+validation, refresh, grants, context) except that it skips the cross-origin check. It is **only**
+for routes that establish identity and change nothing — above all an nginx `auth_request` target
+such as proxy-api's `/gate/verify`, whose subrequest carries the guarded browser request's method,
+`Origin` and `Sec-Fetch-Site` while its `Host` is the gate's upstream (the gated app owns its own
+CSRF protection). **Never** put it on a handler that mutates state on the strength of the cookie.
+
+```go
+// nginx auth_request target: answers "who is this?" for a whole gated app.
+r.HandleFunc("/gate/verify", forta.ProtectedAllowCrossOrigin(handleGateVerify))
+```
+
 ---
 
 ## API tokens

@@ -238,16 +238,20 @@ spends the refresh cookie (`TestProtected_RefusesBeforeSpendingTheRefreshCookie`
   per request and a `NOT enforced` warning at setup.
 - **Why Bearer is exempt:** a browser cannot attach `Authorization` cross-origin without a
   preflight the service's CORS refuses.
-- **Behind nginx `auth_request` (proxy-api `/gate/verify`):** the subrequest keeps the browser's
-  method, `Origin` and `Sec-Fetch-Site`, but `Host` is the gate's upstream, not the gated site.
-  Modern browsers send `Sec-Fetch-Site: same-origin` for the gated site's own writes, which
-  pass; a write without Fetch Metadata fails the Origin-vs-Host fallback. A consumer in that
-  position decides before bumping (strip the headers in the gate location, or accept it).
+- **Behind nginx `auth_request` (proxy-api `/gate/verify`): use `ProtectedAllowCrossOrigin`.**
+  The subrequest keeps the browser's method, `Origin` and `Sec-Fetch-Site`, but `Host` is the
+  gate's upstream, not the gated site, so `Protected` would 403 cross-subdomain writes (and
+  writes from browsers without Fetch Metadata) that belong to the gated app — which owns its
+  own CSRF. `ProtectedAllowCrossOrigin` (method and package func) is `protect(next, false)`:
+  everything identical except the check. **Only** for identity-only routes that change
+  nothing; never on a mutating handler. Decided by the run #61 orchestrator, not a default to
+  reach for.
 - Mirrors forta-api's own guard (forta-api#29/#30, `forta/crossorigin.forta.go`).
 
 Tests: `crossorigin_test.go` (refused methods and header combinations, refresh not spent,
 same-origin/trusted/`none`/no-header/GET pass, Bearer exempt, no-cookie 401 unchanged, kill
-switch both ways, invalid origins fail setup). Mutation-checked: disabling the check fails the
+switch both ways, invalid origins fail setup, `ProtectedAllowCrossOrigin` authenticates
+cross-origin writes but still 401s bad or missing credentials). Mutation-checked: disabling the check fails the
 refusal and kill-switch tests.
 
 ### Refresh when no credential is presented (v1.10.0)
@@ -519,7 +523,8 @@ number when discussing revocation — "immediate" is only true at `forta-api` it
 ### Versioning
 
 **Release notes — next minor (cross-origin protection, APL-246).** New exported surface:
-`Config.TrustedOrigins`, `Config.EnforceCrossOrigin`, `ReasonCrossOrigin`. No signature or
+`Config.TrustedOrigins`, `Config.EnforceCrossOrigin`, `ReasonCrossOrigin`,
+`ProtectedAllowCrossOrigin` (package func and `Client` method). No signature or
 struct-literal compatibility changed, but **behaviour changes on bump**: `Protected` now refuses
 cross-origin cookie-authenticated writes by default. Before bumping a consumer, set
 `TrustedOrigins` to every browser origin that writes to it with the cookie from a different
